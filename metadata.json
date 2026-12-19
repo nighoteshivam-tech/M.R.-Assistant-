@@ -1,0 +1,8 @@
+{
+  "name": "Remix CSN Diabetologist Call Plan",
+  "description": "Diabetologist directory, territory area patch manager, and monthly MR call plan for Vacant - Aurangabad-T-(T14187).",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,195 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Publicly scoped non-PII user display profile for the signed-in MR.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "User Private Info",
+      "description": "Strictly owner-only PII document storing user email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "WorkspaceSummary": {
+      "title": "Workspace Summary",
+      "description": "High-level synced territory state such as visited doctor Sr. Nos and active weekly plan set.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "territory": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "visitedSrs": { "type": "array", "description": "Bounded list of visited doctor Sr. No. integers (max 250)." },
+        "activePlanSetId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "territory", "visitedSrs", "activePlanSetId", "createdAt", "updatedAt"]
+    },
+    "DoctorSyncRecord": {
+      "title": "Doctor Sync Record",
+      "description": "Per-doctor custom record, area override, call schedule, note, and optional Google Maps pin.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sr": { "type": "integer" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "location": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "isCustom": { "type": "boolean" },
+        "note": { "type": "string", "maxLength": 1500 },
+        "schedule": { "type": "object" },
+        "placeId": { "type": "string", "maxLength": 200 },
+        "pinnedLabel": { "type": "string", "maxLength": 160 },
+        "pinnedAddress": { "type": "string", "maxLength": 300 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "coordsUpdatedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "sr", "name", "location", "isCustom", "createdAt", "updatedAt"]
+    },
+    "PharmacyStockDoc": {
+      "title": "Pharmacy Stock Record",
+      "description": "Per-doctor pharmacy stock quantities, purchase rates, schemes, and MRPs.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "doctorSr": { "type": "integer" },
+        "pharmacyName": { "type": "string", "maxLength": 160 },
+        "quantities": { "type": "object" },
+        "purchaseRates": { "type": "object" },
+        "schemes": { "type": "object" },
+        "mrps": { "type": "object" },
+        "note": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "doctorSr", "pharmacyName", "quantities", "createdAt", "updatedAt"]
+    },
+    "RcpaAuditDoc": {
+      "title": "RCPA Audit Record",
+      "description": "Retail Chemist Prescription Audit entry comparing own vs competitor Rx units.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "doctorSr": { "type": "integer" },
+        "pharmacyName": { "type": "string", "maxLength": 160 },
+        "auditDate": { "type": "string", "maxLength": 20 },
+        "period": { "type": "string", "enum": ["weekly", "monthly"] },
+        "items": { "type": "array", "description": "Bounded list of RCPA line items (max 50)." },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "id", "doctorSr", "pharmacyName", "auditDate", "period", "items", "createdAt", "updatedAt"]
+    },
+    "ProductDoc": {
+      "title": "Product SKU",
+      "description": "Synced catalog product SKU item.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "pack": { "type": "string", "maxLength": 60 },
+        "lowStockThreshold": { "type": "number" },
+        "brandFamily": { "type": "string", "maxLength": 40 },
+        "composition": { "type": "string", "maxLength": 300 },
+        "clinicalTrigger": { "type": "string", "maxLength": 300 },
+        "competitors": { "type": "array" },
+        "defaultPurchaseRate": { "type": "number" },
+        "defaultMrp": { "type": "number" },
+        "defaultScheme": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "id", "name", "pack", "lowStockThreshold", "createdAt", "updatedAt"]
+    },
+    "PlanSetDoc": {
+      "title": "Weekly Plan Set",
+      "description": "Reusable weekly doctor call plan snapshot.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "schedules": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "id", "name", "schedules", "createdAt", "updatedAt"]
+    },
+    "DocAnalysisDoc": {
+      "title": "Analyzed Document Summary",
+      "description": "Metadata and extracted summary of a user-analyzed PDF/Word/Excel/PowerPoint document (no raw file binary).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "docType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "summary": { "type": "string", "maxLength": 3000 },
+        "keyPoints": { "type": "array" },
+        "actionItems": { "type": "array" },
+        "entities": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "id", "fileName", "mimeType", "title", "docType", "summary", "keyPoints", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Non-PII profile doc for each authenticated user."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Strictly owner-only PII subcollection (email stored at info doc)."
+    },
+    "/users/{userId}/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/WorkspaceSummary" },
+      "description": "Territory workspace metadata and visited doctor list."
+    },
+    "/users/{userId}/doctors/{doctorId}": {
+      "schema": { "$ref": "#/entities/DoctorSyncRecord" },
+      "description": "Doctor overrides, custom doctors, call schedules, notes, and Google Maps pins."
+    },
+    "/users/{userId}/stocks/{doctorId}": {
+      "schema": { "$ref": "#/entities/PharmacyStockDoc" },
+      "description": "Per-doctor pharmacy stock, purchase rates, schemes, and MRPs."
+    },
+    "/users/{userId}/rcpaAudits/{auditId}": {
+      "schema": { "$ref": "#/entities/RcpaAuditDoc" },
+      "description": "Retail Chemist Prescription Audits owned by the user."
+    },
+    "/users/{userId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/ProductDoc" },
+      "description": "DTF 1 and custom product SKU catalog records."
+    },
+    "/users/{userId}/planSets/{planSetId}": {
+      "schema": { "$ref": "#/entities/PlanSetDoc" },
+      "description": "Saved reusable weekly call plan sets."
+    },
+    "/users/{userId}/docAnalyses/{docId}": {
+      "schema": { "$ref": "#/entities/DocAnalysisDoc" },
+      "description": "Saved document analysis summaries for quick reference and semantic search."
+    }
+  }
+}

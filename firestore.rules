@@ -1,0 +1,377 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Primitives ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNumber(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+
+    function isOptMap(data, key) {
+      return !(key in data) || (data[key] is map);
+    }
+
+    function isOptStringList(data, key, maxSize) {
+      return !(key in data) || (
+        data[key] is list &&
+        data[key].size() <= maxSize &&
+        (data[key].size() == 0 || data[key][0] is string)
+      );
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) ||
+        existsAfter(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        isOptString(data, 'photoURL', 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceSummary(data, userId) {
+      return data.keys().hasAll(['ownerId', 'territory', 'visitedSrs', 'activePlanSetId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'territory', 'visitedSrs', 'activePlanSetId', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId) &&
+        data.territory is string && data.territory.size() >= 1 && data.territory.size() <= 120 &&
+        data.visitedSrs is list && data.visitedSrs.size() <= 250 &&
+        (data.visitedSrs.size() == 0 || data.visitedSrs[0] is int) &&
+        data.activePlanSetId is string && data.activePlanSetId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDoctorRecord(data, userId) {
+      return data.keys().hasAll(['ownerId', 'sr', 'name', 'location', 'isCustom', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'sr', 'name', 'location', 'isCustom',
+          'note', 'schedule', 'placeId', 'pinnedLabel', 'pinnedAddress',
+          'lat', 'lng', 'coordsUpdatedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId) &&
+        data.sr is int && data.sr >= 1 && data.sr <= 100000 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        data.location is string && data.location.size() >= 1 && data.location.size() <= 120 &&
+        data.isCustom is bool &&
+        isOptString(data, 'note', 1500) &&
+        isOptMap(data, 'schedule') &&
+        isOptString(data, 'placeId', 200) &&
+        isOptString(data, 'pinnedLabel', 160) &&
+        isOptString(data, 'pinnedAddress', 300) &&
+        isOptNumber(data, 'lat') &&
+        isOptNumber(data, 'lng') &&
+        isOptString(data, 'coordsUpdatedAt', 40) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStockDoc(data, userId) {
+      return data.keys().hasAll(['ownerId', 'doctorSr', 'pharmacyName', 'quantities', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'doctorSr', 'pharmacyName', 'quantities',
+          'purchaseRates', 'schemes', 'mrps', 'note', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId) &&
+        data.doctorSr is int && data.doctorSr >= 1 && data.doctorSr <= 100000 &&
+        data.pharmacyName is string && data.pharmacyName.size() <= 160 &&
+        data.quantities is map && data.quantities.size() <= 150 &&
+        isOptMap(data, 'purchaseRates') &&
+        isOptMap(data, 'schemes') &&
+        isOptMap(data, 'mrps') &&
+        isOptString(data, 'note', 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRcpaAuditDoc(data, userId, auditId) {
+      return data.keys().hasAll(['ownerId', 'id', 'doctorSr', 'pharmacyName', 'auditDate', 'period', 'items', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'id', 'doctorSr', 'pharmacyName', 'auditDate', 'period', 'items', 'notes', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId) &&
+        data.id is string && data.id == auditId && isValidId(data.id) &&
+        data.doctorSr is int && data.doctorSr >= 1 && data.doctorSr <= 100000 &&
+        data.pharmacyName is string && data.pharmacyName.size() <= 160 &&
+        data.auditDate is string && data.auditDate.size() <= 20 &&
+        data.period is string && (data.period == 'weekly' || data.period == 'monthly') &&
+        data.items is list && data.items.size() <= 50 &&
+        (data.items.size() == 0 || data.items[0] is map) &&
+        isOptString(data, 'notes', 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProductDoc(data, userId, productId) {
+      return data.keys().hasAll(['ownerId', 'id', 'name', 'pack', 'lowStockThreshold', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'id', 'name', 'pack', 'lowStockThreshold',
+          'brandFamily', 'composition', 'clinicalTrigger', 'competitors',
+          'defaultPurchaseRate', 'defaultMrp', 'defaultScheme', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId) &&
+        data.id is string && data.id == productId && isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.pack is string && data.pack.size() <= 60 &&
+        data.lowStockThreshold is number && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 10000 &&
+        isOptString(data, 'brandFamily', 40) &&
+        isOptString(data, 'composition', 300) &&
+        isOptString(data, 'clinicalTrigger', 300) &&
+        isOptStringList(data, 'competitors', 20) &&
+        isOptNumber(data, 'defaultPurchaseRate') &&
+        isOptNumber(data, 'defaultMrp') &&
+        isOptString(data, 'defaultScheme', 80) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlanSetDoc(data, userId, planSetId) {
+      return data.keys().hasAll(['ownerId', 'id', 'name', 'schedules', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'id', 'name', 'schedules', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId) &&
+        data.id is string && data.id == planSetId && isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.schedules is map && data.schedules.size() <= 250 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDocAnalysisDoc(data, userId, docId) {
+      return data.keys().hasAll(['ownerId', 'id', 'fileName', 'mimeType', 'title', 'docType', 'summary', 'keyPoints', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'id', 'fileName', 'mimeType', 'title', 'docType',
+          'summary', 'keyPoints', 'actionItems', 'entities', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId) &&
+        data.id is string && data.id == docId && isValidId(data.id) &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 180 &&
+        data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 180 &&
+        data.docType is string && data.docType.size() >= 1 && data.docType.size() <= 80 &&
+        data.summary is string && data.summary.size() <= 3000 &&
+        data.keyPoints is list && data.keyPoints.size() <= 20 &&
+        (data.keyPoints.size() == 0 || data.keyPoints[0] is string) &&
+        isOptStringList(data, 'actionItems', 15) &&
+        isOptStringList(data, 'entities', 25) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---------- Collections ----------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isVerifiedOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isVerifiedOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+      allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+
+      // Isolated PII subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'info' && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId) && isValidId(docId) && docId == 'info' && isVerifiedOwner(userId) &&
+          isValidUserPrivateInfo(incoming(), userId) &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isValidId(userId) && isValidId(docId) && docId == 'info' && isVerifiedOwner(userId) &&
+          isValidUserPrivateInfo(incoming(), userId) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(docId) && docId == 'info' && isVerifiedOwner(userId);
+      }
+
+      match /workspaces/{workspaceId} {
+        allow get: if isValidId(userId) && isValidId(workspaceId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(workspaceId) && isVerifiedOwner(userId) &&
+          isValidWorkspaceSummary(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isValidId(userId) && isValidId(workspaceId) && isVerifiedOwner(userId) &&
+          isValidWorkspaceSummary(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['territory', 'visitedSrs', 'activePlanSetId', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(workspaceId) && isVerifiedOwner(userId);
+      }
+
+      match /doctors/{doctorId} {
+        allow get: if isValidId(userId) && isValidId(doctorId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(doctorId) && isVerifiedOwner(userId) &&
+          isValidDoctorRecord(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isValidId(userId) && isValidId(doctorId) && isVerifiedOwner(userId) &&
+          isValidDoctorRecord(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'sr', 'name', 'location', 'isCustom', 'note', 'schedule',
+            'placeId', 'pinnedLabel', 'pinnedAddress', 'lat', 'lng', 'coordsUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(doctorId) && isVerifiedOwner(userId);
+      }
+
+      match /stocks/{doctorId} {
+        allow get: if isValidId(userId) && isValidId(doctorId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(doctorId) && isVerifiedOwner(userId) &&
+          isValidStockDoc(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isValidId(userId) && isValidId(doctorId) && isVerifiedOwner(userId) &&
+          isValidStockDoc(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'doctorSr', 'pharmacyName', 'quantities', 'purchaseRates', 'schemes', 'mrps', 'note', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(doctorId) && isVerifiedOwner(userId);
+      }
+
+      match /rcpaAudits/{auditId} {
+        allow get: if isValidId(userId) && isValidId(auditId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(auditId) && isVerifiedOwner(userId) &&
+          isValidRcpaAuditDoc(incoming(), userId, auditId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isValidId(userId) && isValidId(auditId) && isVerifiedOwner(userId) &&
+          isValidRcpaAuditDoc(incoming(), userId, auditId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'doctorSr', 'pharmacyName', 'auditDate', 'period', 'items', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(auditId) && isVerifiedOwner(userId);
+      }
+
+      match /products/{productId} {
+        allow get: if isValidId(userId) && isValidId(productId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(productId) && isVerifiedOwner(userId) &&
+          isValidProductDoc(incoming(), userId, productId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isValidId(userId) && isValidId(productId) && isVerifiedOwner(userId) &&
+          isValidProductDoc(incoming(), userId, productId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'pack', 'lowStockThreshold', 'brandFamily', 'composition',
+            'clinicalTrigger', 'competitors', 'defaultPurchaseRate', 'defaultMrp', 'defaultScheme', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(productId) && isVerifiedOwner(userId);
+      }
+
+      match /planSets/{planSetId} {
+        allow get: if isValidId(userId) && isValidId(planSetId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(planSetId) && isVerifiedOwner(userId) &&
+          isValidPlanSetDoc(incoming(), userId, planSetId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isValidId(userId) && isValidId(planSetId) && isVerifiedOwner(userId) &&
+          isValidPlanSetDoc(incoming(), userId, planSetId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'schedules', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(planSetId) && isVerifiedOwner(userId);
+      }
+
+      match /docAnalyses/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(docId) && isVerifiedOwner(userId) &&
+          isValidDocAnalysisDoc(incoming(), userId, docId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isValidId(userId) && isValidId(docId) && isVerifiedOwner(userId) &&
+          isValidDocAnalysisDoc(incoming(), userId, docId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'fileName', 'mimeType', 'title', 'docType', 'summary', 'keyPoints', 'actionItems', 'entities', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(docId) && isVerifiedOwner(userId);
+      }
+    }
+  }
+}
